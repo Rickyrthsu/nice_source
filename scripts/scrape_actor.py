@@ -1,12 +1,10 @@
 import os
-import json
-import sys
-import shutil
 import re
+import sys
 from pathlib import Path
-from bs4 import BeautifulSoup
-import cloudscraper
 from urllib.parse import quote, urlparse
+
+from common import DEFAULT_IMAGE, download_image, fetch, get_soup, make_scraper, save_pending
 
 # --- MissAV 爬蟲邏輯 (維持搜尋模式) ---
 def scrape_missav_actor(name, scraper):
@@ -14,12 +12,12 @@ def scrape_missav_actor(name, scraper):
     
     search_url = f"https://missav.ai/search/{quote(name)}"
     try:
-        response = scraper.get(search_url)
+        response = fetch(scraper, search_url)
         if response.status_code != 200:
             print(f"  [MissAV] 搜尋失敗: Status {response.status_code}")
             return None
         
-        soup = BeautifulSoup(response.text, 'html.parser')
+        soup = get_soup(response)
         
         actor_link = None
         # 尋找 href 包含 /actresses/ 的連結
@@ -42,8 +40,8 @@ def scrape_missav_actor(name, scraper):
             actor_link = f"https://missav.ai{actor_link}"
             
         print(f"  [MissAV] 進入個人頁面: {actor_link}")
-        profile_response = scraper.get(actor_link)
-        profile_soup = BeautifulSoup(profile_response.text, 'html.parser')
+        profile_response = fetch(scraper, actor_link)
+        profile_soup = get_soup(profile_response)
         
         image_url = ""
         # 策略 A: 找 fourhoi.com 的圖 (通常是官方頭像)
@@ -67,7 +65,7 @@ def scrape_missav_actor(name, scraper):
             return { 
                 "name": name, # 回傳搜尋的名字
                 "targetUrl": actor_link, 
-                "imageUrl": "scripts/icon.jpg",
+                "imageUrl": DEFAULT_IMAGE,
                 "source": "missav"
             }
 
@@ -87,12 +85,12 @@ def scrape_pornhub_by_url(url, scraper):
     print(f"  [Pornhub] 正在解析網址: {url} ...")
     
     try:
-        response = scraper.get(url)
+        response = fetch(scraper, url)
         if response.status_code != 200:
             print(f"  [Pornhub] 連線失敗 (Status {response.status_code})")
             return None
             
-        soup = BeautifulSoup(response.text, 'html.parser')
+        soup = get_soup(response)
         
         # 1. 抓取名字 (Title)
         # 通常在 <meta property="og:title"> 或 <h1> 裡面
@@ -148,7 +146,7 @@ def scrape_pornhub_by_url(url, scraper):
 
 # --- 主邏輯 (路由分發) ---
 def scrape_actor(input_str):
-    scraper = cloudscraper.create_scraper()
+    scraper = make_scraper()
     result_data = None
     
     # 簡單的輸入清洗
@@ -183,27 +181,9 @@ def scrape_actor(input_str):
     local_filename = f"{safe_filename}.jpg"
     save_path = heads_dir / local_filename
     
-    final_image_path = "scripts/icon.jpg" # 預設值
-
-    # 如果抓到的圖不是預設 icon，就下載
-    if result_data['imageUrl'] != "scripts/icon.jpg":
-        try:
-            print(f"正在下載頭像: {result_data['imageUrl']}")
-            img_response = scraper.get(result_data['imageUrl'], stream=True)
-            img_response.raise_for_status()
-            
-            with open(save_path, 'wb') as f:
-                img_response.raw.decode_content = True
-                shutil.copyfileobj(img_response.raw, f)
-                
-            print(f"頭像已儲存: {save_path}")
-            final_image_path = str(save_path).replace(os.sep, '/')
-            
-        except Exception as e:
-            print(f"圖片下載失敗: {e}")
-            final_image_path = "scripts/icon.jpg"
-    else:
-        print("使用預設圖示 (未找到圖片)")
+    final_image_path = DEFAULT_IMAGE
+    if result_data['imageUrl'] != DEFAULT_IMAGE:
+        final_image_path = download_image(scraper, result_data['imageUrl'], save_path)
 
     # 回傳 JSON 結構 (保持相容性)
     return {
@@ -218,30 +198,21 @@ def scrape_actor(input_str):
 
 # --- 程式入口 ---
 def main():
-    cvalue = os.environ.get('COLLECTION_VALUE')
-    
+    cvalue = (os.environ.get('COLLECTION_VALUE') or '').strip()
     if not cvalue:
         print("錯誤：找不到輸入值 (COLLECTION_VALUE)")
         sys.exit(1)
 
-    new_entry = scrape_actor(cvalue)
-    
-    if not new_entry:
-        sys.exit(1)
-
-    data_file = 'data.json'
     try:
-        with open(data_file, 'r', encoding='utf-8') as f:
-            data = json.load(f)
-    except FileNotFoundError:
-        data = []
-    
-    data.insert(0, new_entry)
-    
-    with open(data_file, 'w', encoding='utf-8') as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
-    
-    print("✅ 角色資料新增成功！")
+        new_entry = scrape_actor(cvalue)
+    except Exception as e:
+        print(f"爬取發生錯誤: {e}")
+        new_entry = None
+    if not new_entry:
+        print("爬取失敗，沒有存任何東西")
+        sys.exit(1)
+    save_pending(new_entry)
+
 
 if __name__ == "__main__":
     main()

@@ -249,3 +249,77 @@ body {
 }
 
 .like-btn:active { transform: scale(0.9); }
+/* =========================================
+   8. 排序 / 隨機
+   ========================================= */
+.search-container {
+    width: 100%;
+    max-width: 500px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.toolbar {
+    display: flex;
+    gap: 10px;
+}
+#sort-select {
+    flex: 1;
+    padding: 8px;
+    border: 1px solid #ccc;
+    border-radius: 8px;
+    font-size: 14px;
+    background: #fff;
+    color: var(--text-color);
+}
+.tool-btn {
+    padding: 8px 16px;
+    border: 2px solid var(--primary-color);
+    background: transparent;
+    color: var(--primary-color);
+    border-radius: 8px;
+    cursor: pointer;
+    font-weight: bold;
+    white-space: nowrap;
+}
+.tool-btn:hover { background: var(--primary-color); color: #fff; }
+
+/* 彈窗裡可以點的標籤、人名 */
+.tag.clickable, .detail-link { cursor: pointer; }
+.tag.clickable:hover { background: var(--primary-color); color: #fff; }
+.detail-link { color: var(--primary-color); text-decoration: underline dotted; }
+.detail-link:hover { text-decoration: underline; }
+
+/* =========================================
+   9. 隱藏的匯出/匯入
+   ========================================= */
+.secret-footer {
+    margin-top: 40px;
+    text-align: right;
+    font-size: 12px;
+}
+.secret-toggle {
+    border: none;
+    background: none;
+    color: var(--text-color);
+    opacity: 0.15;
+    cursor: pointer;
+    padding: 4px 8px;
+    font-size: 12px;
+}
+.secret-toggle:hover { opacity: 0.5; }
+.secret-panel {
+    display: inline-flex;
+    gap: 12px;
+    align-items: center;
+}
+.secret-panel[hidden] { display: none; }
+.secret-panel button {
+    border: none;
+    background: none;
+    color: #999;
+    cursor: pointer;
+    font-size: 12px;
+    text-decoration: underline;
+}
+#secret-msg { color: #999; }

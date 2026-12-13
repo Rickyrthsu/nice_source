@@ -1,12 +1,10 @@
 import os
-import json
-import requests
+import re
 import sys
-import shutil 
-from pathlib import Path 
-from bs4 import BeautifulSoup
-import cloudscraper 
-from urllib.parse import urlparse, parse_qs, quote 
+from pathlib import Path
+from urllib.parse import parse_qs, quote, urlparse
+
+from common import download_image, fetch, get_soup, make_scraper, save_pending
 
 # --- 輔助函式：解析 MissAV 詳細頁面 ---
 def parse_details_page(soup):
@@ -48,219 +46,155 @@ def parse_details_page(soup):
     }
     return final_details, all_tags
 
-# --- Pornhub 爬蟲函式 ---
+# --- Pornhub ---
 def scrape_pornhub(url):
-    print(f"  [函式: scrape_pornhub] 開始爬取 {url}...")
-    scraper = cloudscraper.create_scraper()
+    print(f"  [Pornhub] 讀取 {url}")
+    scraper = make_scraper()
+    viewkey = parse_qs(urlparse(url).query).get('viewkey', [None])[0]
+    if not viewkey:
+        viewkey = url.rstrip('/').split('/')[-1]
 
-    try:
-        parsed = urlparse(url)
-        qs = parse_qs(parsed.query)
-        viewkey = qs.get('viewkey', [None])[0]
-        
-        if not viewkey:
-            viewkey = url.split('viewkey=')[-1] if 'viewkey=' in url else url.split('/')[-1]
+    response = fetch(scraper, url)
+    if response.status_code != 200:
+        print(f"  [Pornhub] 連線失敗，狀態碼: {response.status_code}")
+        return None
+    soup = get_soup(response)
 
-        response = scraper.get(url)
-        if response.status_code != 200:
-            print(f"  [錯誤] 連線失敗 Status: {response.status_code}")
-            return None
-            
-        soup = BeautifulSoup(response.text, 'html.parser')
-        
-        title = ""
-        meta_title = soup.find('meta', property='og:title')
-        if meta_title:
-            title = meta_title.get('content', '')
-        else:
-            h1 = soup.find('h1', class_='titleText')
-            if h1: title = h1.text.strip()
-
-        image_url = ""
-        meta_image = soup.find('meta', property='og:image')
-        if meta_image:
-            image_url = meta_image.get('content', '')
-            
-        tags = ["porn", "pornhub"]
-        tags_wrapper = soup.find('div', class_='tagsWrapper')
-        if tags_wrapper:
-            tag_links = tags_wrapper.find_all('a')
-            for tag in tag_links:
-                tag_text = tag.text.strip()
-                if tag_text and "Pornhub" not in tag_text and "Premium" not in tag_text:
-                    tags.append(tag_text)
-
-        images_dir = Path('images')
-        images_dir.mkdir(exist_ok=True)
-        
-        filename = f"porn_{viewkey}.jpg"
-        save_path = images_dir / filename
-        
-        final_image_path = "https://via.placeholder.com/200x250.png?text=No+Image"
-        
-        if image_url:
-            print(f"  [Pornhub] 下載封面: {image_url}")
-            try:
-                img_response = scraper.get(image_url, stream=True)
-                if img_response.status_code == 200:
-                    with open(save_path, 'wb') as f:
-                        img_response.raw.decode_content = True
-                        shutil.copyfileobj(img_response.raw, f)
-                    final_image_path = str(save_path).replace(os.sep, '/')
-                    print(f"  [Pornhub] 圖片儲存成功: {final_image_path}")
-            except Exception as img_e:
-                print(f"  [Pornhub] 圖片下載失敗: {img_e}")
-
-        return {
-            "title": title,
-            "code": f"PH-{viewkey}", 
-            "imageUrl": final_image_path,
-            "targetUrl": url,
-            "tags": tags,
-            "details": {
-                "studio": ["Pornhub"]
-            },
-            "category": "porn"
-        }
-
-    except Exception as e:
-        print(f"  [Pornhub] 發生例外錯誤: {e}")
+    title = ""
+    meta_title = soup.find('meta', property='og:title')
+    if meta_title:
+        title = meta_title.get('content', '').strip()
+    if not title:
+        h1 = soup.find('h1', class_='titleText')
+        if h1:
+            title = h1.get_text(strip=True)
+    if not title:
+        print("  [Pornhub] 找不到標題，可能被擋或影片已下架")
         return None
 
-# --- 輔助函式：爬取 MissAV ---
+    tags = ["porn", "pornhub"]
+    wrapper = soup.find('div', class_='tagsWrapper')
+    if wrapper:
+        for a in wrapper.find_all('a'):
+            text = a.get_text(strip=True)
+            if text and "Pornhub" not in text and "Premium" not in text:
+                tags.append(text)
+
+    meta_image = soup.find('meta', property='og:image')
+    image_url = meta_image.get('content', '') if meta_image else ''
+    image_path = download_image(scraper, image_url, Path('images') / f"porn_{viewkey}.jpg")
+
+    return {
+        "title": title,
+        "code": f"PH-{viewkey}",
+        "imageUrl": image_path,
+        "targetUrl": url,
+        "tags": tags,
+        "details": {"studio": ["Pornhub"]},
+        "category": "porn",
+    }
+
+
+# --- MissAV ---
+def code_matches(href, code):
+    """確認搜尋結果真的是這個番號 (避免 466509 抓到 4665097)。
+    比對時忽略 - 和空白，所以 FSDSS351 也會對到 fsdss-351。"""
+    want = re.sub(r'[^a-z0-9]', '', code.lower())
+    for segment in urlparse(href).path.lower().split('/'):
+        joined = ''
+        for token in segment.split('-'):
+            joined += token
+            if joined == want:
+                return True
+    return False
+
+
 def scrape_missav(code):
-    print(f"  [函式: scrape_missav] 開始爬取 {code}...")
-    scraper = cloudscraper.create_scraper()
-    
     if code.startswith('http'):
-         return {
-            "title": f"類別錯誤: {code}",
-            "code": "Error",
-            "imageUrl": "https://via.placeholder.com/200x250.png?text=Use+Code", 
-            "targetUrl": code, 
-            "tags": ["video", "error"],
-            "details": {},
-            "category": "video"
-         }
-
-    formatted_code = code.replace(" ", "-").upper()
-    encoded_code = quote(formatted_code)
-    base_url = "https://missav.ai"
-    search_url = f"{base_url}/search/{encoded_code}"
-
-    try:
-        response = scraper.get(search_url)
-        soup = BeautifulSoup(response.text, 'html.parser')
-        first_result = soup.find('div', class_='thumbnail')
-        
-        if not first_result:
-            return {
-                "title": f"Google 搜尋: {formatted_code}",
-                "code": formatted_code,
-                "imageUrl": "https://via.placeholder.com/200x250.png?text=Not+Found", 
-                "targetUrl": f"https://www.google.com/search?q=missav+{encoded_code}", 
-                "tags": ["video", "not-found"],
-                "details": {},
-                "category": "video"
-            }
-
-        link_tag = first_result.find('a')
-        img_tag = first_result.find('img')
-        if not link_tag or not img_tag: return None
-
-        href = link_tag.get('href')
-        target_url = href if href.startswith('http') else f"{base_url}{href}"
-        external_image_url = img_tag.get('data-src', img_tag.get('src'))
-        title = img_tag.get('title', f"影片: {formatted_code}") 
-        
-        details = {}
-        tags = ["video"]
-        try:
-            detail_response = scraper.get(target_url)
-            detail_soup = BeautifulSoup(detail_response.text, 'html.parser')
-            details, new_tags = parse_details_page(detail_soup)
-            tags.extend(new_tags)
-            detail_title = detail_soup.find('h1', class_='text-nord4')
-            if detail_title: title = detail_title.text.strip()
-        except: pass
-
-        images_dir = Path('images')
-        images_dir.mkdir(exist_ok=True)
-        image_ext = ".jpg"
-        internal_image_path = images_dir / f"video_{formatted_code}{image_ext}"
-        
-        try:
-            image_response = requests.get(external_image_url, stream=True)
-            with open(internal_image_path, 'wb') as f:
-                image_response.raw.decode_content = True
-                shutil.copyfileobj(image_response.raw, f)
-            final_img_path = str(internal_image_path).replace(os.sep, '/')
-        except:
-            final_img_path = "https://via.placeholder.com/200x250.png?text=Error"
-
-        return {
-            "title": title,
-            "code": formatted_code,
-            "imageUrl": final_img_path,
-            "targetUrl": target_url,
-            "tags": tags, 
-            "details": details,
-            "category": "video"
-        }
-
-    except Exception as e:
-        print(f"  [MissAV] 發生錯誤: {e}")
+        print("  影片請填番號，不是網址")
         return None
 
-# --- 主程式 ---
+    scraper = make_scraper()
+    formatted_code = code.replace(" ", "-").upper()
+    base_url = "https://missav.ai"
+    search_url = f"{base_url}/search/{quote(formatted_code)}"
+    print(f"  [MissAV] 搜尋 {formatted_code}")
+
+    response = fetch(scraper, search_url)
+    if response.status_code != 200:
+        print(f"  [MissAV] 連線失敗，狀態碼: {response.status_code}")
+        return None
+    soup = get_soup(response)
+
+    results = []
+    for thumb in soup.find_all('div', class_='thumbnail'):
+        a, img = thumb.find('a'), thumb.find('img')
+        if a and img and a.get('href'):
+            results.append((a['href'], img))
+    if not results:
+        print(f"  [MissAV] 找不到 {formatted_code}")
+        return None
+
+    match = next(((h, i) for h, i in results if code_matches(h, formatted_code)), None)
+    if not match:
+        print(f"  [MissAV] 沒有完全符合 {formatted_code} 的結果，最接近的是: {results[0][0]}")
+        print("  請確認番號有沒有打錯")
+        return None
+    href, img_tag = match
+
+    target_url = href if href.startswith('http') else f"{base_url}{href}"
+    image_url = img_tag.get('data-src') or img_tag.get('src')
+    title = img_tag.get('title') or f"影片: {formatted_code}"
+
+    details, tags = {}, ["video"]
+    try:
+        detail_soup = get_soup(fetch(scraper, target_url))
+        details, new_tags = parse_details_page(detail_soup)
+        tags.extend(new_tags)
+        h1 = detail_soup.find('h1', class_='text-nord4')
+        if h1:
+            title = h1.get_text(strip=True)
+    except Exception as e:
+        print(f"  [MissAV] 詳細資料讀取失敗，只存基本資料: {e}")
+
+    safe_code = re.sub(r'[^A-Z0-9_-]', '', formatted_code)
+    image_path = download_image(scraper, image_url, Path('images') / f"video_{safe_code}.jpg")
+
+    return {
+        "title": title,
+        "code": formatted_code,
+        "imageUrl": image_path,
+        "targetUrl": target_url,
+        "tags": tags,
+        "details": details,
+        "category": "video",
+    }
+
+
 def main():
     ctype = os.environ.get('COLLECTION_TYPE')
-    cvalue = os.environ.get('COLLECTION_VALUE')
-    
-    if not ctype or not cvalue:
-        sys.exit(1) 
+    value = (os.environ.get('COLLECTION_VALUE') or '').strip()
+    if not ctype or not value:
+        print("錯誤：找不到類別或輸入值")
+        sys.exit(1)
 
-    print(f"--- [GitHub Actions 執行中] ---")
-    print(f"開始處理: 類別={ctype}, 值={cvalue}")
-
-    new_entry = None
-    
-    # ===【【【 關鍵修正：加入 Porn 類別對應 】】】===
-    category_map = { 
-        '漫畫': 'comic', 
-        '影片': 'video', 
-        '動漫': 'anime', 
-        'Porn': 'porn'  # <--- 就是少了這個！
-    }
-    
-    if ctype == 'Porn':
-        new_entry = scrape_pornhub(cvalue)
-    elif ctype == '影片':
-        new_entry = scrape_missav(cvalue)
-    
-    if not new_entry:
-        print("爬取失敗，結束任務")
-        sys.exit(1) 
-        
-    # 確保 category 正確 (如果爬蟲函式有回傳 category 就不會被 unknown 覆蓋)
-    if 'category' not in new_entry:
-        new_entry['category'] = category_map.get(ctype, 'unknown')
-    else:
-        # 雙重保險：如果爬蟲有回傳，但我們想強制統一，也可以用 map 覆蓋
-        # 但既然爬蟲已經寫好 category='porn'，這裡我們就保留原值，或者用 map 確保一致
-        new_entry['category'] = category_map.get(ctype, new_entry['category'])
-
-    data_file = 'data.json'
     try:
-        with open(data_file, 'r', encoding='utf-8') as f:
-            data = json.load(f)
-    except:
-        data = []
-    
-    data.insert(0, new_entry)
-    
-    with open(data_file, 'w', encoding='utf-8') as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
+        if ctype == 'Porn':
+            entry = scrape_pornhub(value)
+        elif ctype == '影片':
+            entry = scrape_missav(value)
+        else:
+            print(f"這個腳本不處理類別: {ctype}")
+            entry = None
+    except Exception as e:
+        print(f"爬取發生錯誤: {e}")
+        entry = None
+
+    if not entry:
+        print("爬取失敗，沒有存任何東西")
+        sys.exit(1)
+    save_pending(entry)
+
 
 if __name__ == "__main__":
     main()

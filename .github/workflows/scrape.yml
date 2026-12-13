@@ -21,62 +21,39 @@ on:
 jobs:
   scrape-and-commit:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
-    
+
+    env:
+      COLLECTION_TYPE: ${{ github.event.inputs.collection_type }}
+      COLLECTION_VALUE: ${{ github.event.inputs.collection_value }}
+
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
-          python-version: '3.10'
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: requirements.txt
 
       - name: Install dependencies
-        # 【關鍵修正】把 cloudscraper 加回來，並使用 --with-deps 安裝瀏覽器底層套件
         run: |
           python -m pip install --upgrade pip
-          pip install requests beautifulsoup4 cloudscraper Pillow playwright playwright-stealth
-          playwright install --with-deps chromium
-          
-      - name: Run Comic Scraper
-        if: github.event.inputs.collection_type == '漫畫'
-        env:
-          COLLECTION_TYPE: ${{ github.event.inputs.collection_type }}
-          COLLECTION_VALUE: ${{ github.event.inputs.collection_value }}
-        run: python scripts/scrape_comic.py
-          
-      - name: Run Video Scraper (MissAV)
-        if: github.event.inputs.collection_type == '影片'
-        env:
-          COLLECTION_TYPE: ${{ github.event.inputs.collection_type }}
-          COLLECTION_VALUE: ${{ github.event.inputs.collection_value }}
-        run: python scripts/scrape_video.py
-          
-      - name: Run Porn Scraper (Pornhub)
-        if: github.event.inputs.collection_type == 'Porn'
-        env:
-          COLLECTION_TYPE: ${{ github.event.inputs.collection_type }}
-          COLLECTION_VALUE: ${{ github.event.inputs.collection_value }}
-        run: python scripts/scrape_video.py
+          pip install -r requirements.txt
 
-      - name: Run Anime Scraper
-        if: github.event.inputs.collection_type == '動漫'
-        env:
-          COLLECTION_TYPE: ${{ github.event.inputs.collection_type }}
-          COLLECTION_VALUE: ${{ github.event.inputs.collection_value }}
-        run: python scripts/scrape_anime.py
+      - name: Run scraper
+        run: |
+          case "$COLLECTION_TYPE" in
+            漫畫) python scripts/scrape_comic.py ;;
+            影片|Porn) python scripts/scrape_video.py ;;
+            動漫) python scripts/scrape_anime.py ;;
+            角色) python scripts/scrape_actor.py ;;
+            *) echo "未知的類別: $COLLECTION_TYPE"; exit 1 ;;
+          esac
 
-      - name: Run Actor Scraper
-        if: github.event.inputs.collection_type == '角色'
-        env:
-          COLLECTION_TYPE: ${{ github.event.inputs.collection_type }}
-          COLLECTION_VALUE: ${{ github.event.inputs.collection_value }}
-        run: python scripts/scrape_actor.py
-
-      - name: Commit changes
-        uses: stefanzweifel/git-auto-commit-action@v5
-        with:
-          commit_message: "chore(data): 自動更新收藏"
-          file_pattern: "data.json images"
+      - name: Save to data.json (retry if another run is saving)
+        run: bash scripts/commit_with_retry.sh "chore(data): 自動更新收藏" python scripts/apply_entry.py

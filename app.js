@@ -13,9 +13,39 @@ document.addEventListener('DOMContentLoaded', () => {
     const modalLink = document.getElementById('modal-link');
     const modalDetailsContainer = document.getElementById('modal-details-container');
 
+    const sortSelect = document.getElementById('sort-select');
+    const randomBtn = document.getElementById('random-btn');
+    const FALLBACK_IMAGE = 'scripts/icon.jpg';
+
     let globalData = []; 
     let currentCategory = 'all'; 
     let currentSearchTerm = '';
+    let currentSort = 'newest';
+    let lastFiltered = [];
+
+    // 把文字轉成安全的 HTML，避免標題裡的 < > 弄壞頁面
+    function escapeHtml(text) {
+        return String(text ?? '').replace(/[&<>"']/g, ch => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[ch]));
+    }
+
+    function toList(value) {
+        if (Array.isArray(value)) return value;
+        return value ? [value] : [];
+    }
+
+    function getDetails(item) {
+        let details = item.details;
+        if (typeof details === 'string') {
+            try { details = JSON.parse(details); } catch (e) { details = {}; }
+        }
+        return details || {};
+    }
+
+    function getTags(item) {
+        return typeof item.tags === 'string' ? item.tags.split(',') : toList(item.tags);
+    }
 
     // === 初始化收藏清單 (加了防呆機制，避免讀取錯誤) ===
     let favorites = new Set();
@@ -36,7 +66,8 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!response.ok) throw new Error(`無法讀取 data.json! 狀態: ${response.status}`);
             
             globalData = await response.json();
-            console.log('成功讀取 data.json:', globalData);
+            // 記住原本順序 (data.json 最前面的是最新加入的)
+            globalData.forEach((item, index) => { item._order = index; });
             
             applyFilters();
             
@@ -64,22 +95,68 @@ document.addEventListener('DOMContentLoaded', () => {
             
             if (!term) return matchCategory;
 
-            const title = (item.title || "").toLowerCase();
-            const code = (item.code || "").toLowerCase();
-            const tags = item.tags || [];
-            const actressList = item.details?.actress || [];
+            if (!matchCategory) return false;
 
-            const matchTitle = title.includes(term);
-            const matchCode = code.includes(term);
-            const matchTags = Array.isArray(tags) ? tags.some(tag => tag.toLowerCase().includes(term)) : false;
-            const matchActress = Array.isArray(actressList) && actressList.some(name => name.toLowerCase().includes(term));
-
-            const matchSearch = matchTitle || matchCode || matchTags || matchActress;
-
-            return matchCategory && matchSearch;
+            const details = getDetails(item);
+            const fields = [
+                item.title, item.code,
+                ...getTags(item),
+                ...['actress', 'male_actor', 'series', 'studio', 'director'].flatMap(k => toList(details[k]))
+            ];
+            return fields.some(f => String(f || '').toLowerCase().includes(term));
         });
 
+        sortItems(filteredData);
+        lastFiltered = filteredData;
         renderCards(filteredData);
+    }
+
+    // === 排序 ===
+    function sortItems(list) {
+        const byOrder = (a, b) => a._order - b._order;
+        if (currentSort === 'oldest') {
+            list.sort((a, b) => b._order - a._order);
+        } else if (currentSort === 'release') {
+            // 沒有發行日期的放最後
+            list.sort((a, b) => {
+                const da = getDetails(a).release_date || '';
+                const db = getDetails(b).release_date || '';
+                if (da === db) return byOrder(a, b);
+                if (!da) return 1;
+                if (!db) return -1;
+                return db.localeCompare(da);
+            });
+        } else if (currentSort === 'code') {
+            // 沒有番號的放最後
+            list.sort((a, b) => {
+                const ca = String(a.code || ''), cb = String(b.code || '');
+                if (!ca !== !cb) return ca ? -1 : 1;
+                return ca.localeCompare(cb, undefined, { numeric: true }) || byOrder(a, b);
+            });
+        } else {
+            list.sort(byOrder);
+        }
+    }
+
+    sortSelect.addEventListener('change', () => {
+        currentSort = sortSelect.value;
+        applyFilters();
+    });
+
+    // === 隨機抽一個 (從目前畫面上的結果裡抽) ===
+    randomBtn.addEventListener('click', () => {
+        const pool = lastFiltered.length ? lastFiltered : globalData;
+        if (!pool.length) return;
+        openModal(pool[Math.floor(Math.random() * pool.length)]);
+    });
+
+    // === 點標籤/人名 → 直接搜尋 ===
+    function searchFor(term) {
+        searchInput.value = term;
+        currentSearchTerm = term;
+        modal.classList.remove('visible');
+        applyFilters();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
     // === 事件監聽：類別按鈕 ===
@@ -127,20 +204,23 @@ document.addEventListener('DOMContentLoaded', () => {
         const isLiked = favorites.has(data.targetUrl);
         const heartClass = isLiked ? 'active' : '';
 
-        const imageUrl = data.imageUrl;
-
         card.innerHTML = `
             <div class="img-container">
-                <img src="${imageUrl}" alt="${data.title}" loading="lazy" crossOrigin="anonymous">
+                <img src="${escapeHtml(data.imageUrl || FALLBACK_IMAGE)}" alt="${escapeHtml(data.title)}" loading="lazy">
                 <button class="like-btn ${heartClass}">
                     <span class="like-icon">♥</span>
                 </button>
             </div>
             <div class="card-info">
-                <h3>${data.title}</h3>
-                ${data.code ? `<p>${data.code}</p>` : ''} 
+                <h3>${escapeHtml(data.title)}</h3>
+                ${data.code ? `<p>${escapeHtml(data.code)}</p>` : ''} 
             </div>
         `;
+        // 圖片讀不到就換成預設圖
+        const img = card.querySelector('img');
+        img.addEventListener('error', () => {
+            if (!img.src.endsWith(FALLBACK_IMAGE)) img.src = FALLBACK_IMAGE;
+        });
         
         // 愛心點擊事件
         const likeBtn = card.querySelector('.like-btn');
@@ -175,17 +255,15 @@ document.addEventListener('DOMContentLoaded', () => {
     // === 【關鍵修正】Modal 邏輯 ===
     function openModal(data) {
         modalTitle.textContent = data.title;
-        modalImage.src = data.imageUrl; 
+        modalImage.src = data.imageUrl || FALLBACK_IMAGE;
+        modalImage.onerror = () => {
+            if (!modalImage.src.endsWith(FALLBACK_IMAGE)) modalImage.src = FALLBACK_IMAGE;
+        };
         modalLink.href = data.targetUrl;
 
         modalDetailsContainer.innerHTML = ''; 
         
-        // 【修正 1】如果 details 已經是物件，就不要再 JSON.parse
-        let details = data.details;
-        if (typeof details === 'string') {
-            try { details = JSON.parse(details); } catch (e) { details = {}; }
-        }
-        if (!details) details = {}; // 確保不為 null
+        const details = getDetails(data);
         
         const detailMap = {
             'release_date': '發行日期',
@@ -197,30 +275,42 @@ document.addEventListener('DOMContentLoaded', () => {
         };
 
         for (const [key, label] of Object.entries(detailMap)) {
-            if (details[key] && details[key].length > 0) {
-                const value = Array.isArray(details[key]) ? details[key].join(', ') : details[key];
-                modalDetailsContainer.innerHTML += `<p><strong>${label}:</strong> ${value}</p>`;
-            }
+            const values = toList(details[key]).filter(Boolean);
+            if (values.length === 0) continue;
+
+            const row = document.createElement('p');
+            const strong = document.createElement('strong');
+            strong.textContent = `${label}: `;
+            row.appendChild(strong);
+
+            values.forEach((value, i) => {
+                if (i > 0) row.appendChild(document.createTextNode(', '));
+                if (key === 'release_date') {
+                    row.appendChild(document.createTextNode(value));
+                } else {
+                    const link = document.createElement('span');
+                    link.className = 'detail-link';
+                    link.textContent = value;
+                    link.title = `搜尋「${value}」`;
+                    link.addEventListener('click', () => searchFor(value));
+                    row.appendChild(link);
+                }
+            });
+            modalDetailsContainer.appendChild(row);
         }
 
         modalTagsContainer.innerHTML = ''; 
         
-        // 【修正 2】如果 tags 已經是陣列，直接使用，不用 split
-        let tags = data.tags;
-        if (typeof tags === 'string') {
-            tags = tags.split(',');
-        }
-        
-        if (Array.isArray(tags)) {
-            tags.forEach(tagName => {
-                if (tagName && !['video','not-found','actor','missav','pornhub'].includes(tagName)) {
-                    const tagElement = document.createElement('span');
-                    tagElement.className = 'tag';
-                    tagElement.textContent = tagName;
-                    modalTagsContainer.appendChild(tagElement);
-                }
-            });
-        }
+        getTags(data).forEach(tagName => {
+            if (tagName && !['video','not-found','actor','missav','pornhub'].includes(tagName)) {
+                const tagElement = document.createElement('span');
+                tagElement.className = 'tag clickable';
+                tagElement.textContent = tagName;
+                tagElement.title = `搜尋「${tagName}」`;
+                tagElement.addEventListener('click', () => searchFor(tagName));
+                modalTagsContainer.appendChild(tagElement);
+            }
+        });
         modal.classList.add('visible');
     }
 
@@ -283,6 +373,48 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }
     }
+
+    // === 隱藏的收藏匯出/匯入 (頁面最下面右邊的 ...) ===
+    const secretToggle = document.getElementById('secret-toggle');
+    const secretPanel = document.getElementById('secret-panel');
+    const secretMsg = document.getElementById('secret-msg');
+    const importFile = document.getElementById('import-file');
+
+    secretToggle.addEventListener('click', () => {
+        secretPanel.hidden = !secretPanel.hidden;
+        secretMsg.textContent = '';
+    });
+
+    document.getElementById('export-btn').addEventListener('click', () => {
+        const payload = JSON.stringify({ app: 'nice_source', favorites: [...favorites] }, null, 2);
+        const blob = new Blob([payload], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `nice_source_favorites_${new Date().toISOString().slice(0, 10)}.json`;
+        a.click();
+        URL.revokeObjectURL(a.href);
+        secretMsg.textContent = `已匯出 ${favorites.size} 筆`;
+    });
+
+    document.getElementById('import-btn').addEventListener('click', () => importFile.click());
+
+    importFile.addEventListener('change', async () => {
+        const file = importFile.files[0];
+        importFile.value = '';
+        if (!file) return;
+        try {
+            const parsed = JSON.parse(await file.text());
+            const list = Array.isArray(parsed) ? parsed : parsed.favorites;
+            if (!Array.isArray(list)) throw new Error('格式不對');
+            const before = favorites.size;
+            list.filter(x => typeof x === 'string').forEach(x => favorites.add(x));
+            localStorage.setItem('nice_source_favorites', JSON.stringify([...favorites]));
+            secretMsg.textContent = `匯入完成，新增 ${favorites.size - before} 筆`;
+            applyFilters();
+        } catch (e) {
+            secretMsg.textContent = `匯入失敗：${e.message}`;
+        }
+    });
 
     init();
 });

@@ -21,29 +21,22 @@ on:
 jobs:
   delete-and-commit:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
-    
+
+    env:
+      DELETE_TYPE: ${{ github.event.inputs.delete_type }}
+      DELETE_VALUE: ${{ github.event.inputs.delete_value }}
+
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4  # 更新為 v4
-        with:
-          ref: main 
+        uses: actions/checkout@v5
 
       - name: Set up Python
-        uses: actions/setup-python@v5  # 更新為 v5
+        uses: actions/setup-python@v6
         with:
-          python-version: '3.10'
-          
-      - name: Run delete script
-        env:
-          DELETE_TYPE: ${{ github.event.inputs.delete_type }}
-          DELETE_VALUE: ${{ github.event.inputs.delete_value }}
-        run: |
-          python scripts/delete.py
-          
-      - name: Commit changes
-        uses: stefanzweifel/git-auto-commit-action@v5  # 更新為 v5
-        with:
-          commit_message: "chore(data): 自動刪除收藏 (${{ github.event.inputs.delete_value }})"
-          file_pattern: "data.json images"
+          python-version: '3.12'
+
+      - name: Delete and save (retry if another run is saving)
+        run: bash scripts/commit_with_retry.sh "chore(data): 自動刪除收藏 ($DELETE_VALUE)" python scripts/delete.py
