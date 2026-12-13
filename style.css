@@ -293,18 +293,13 @@ body {
 /* =========================================
    9. 隱藏的匯出/匯入
    ========================================= */
-.secret-footer {
-    margin-top: 40px;
-    text-align: right;
-    font-size: 12px;
-}
 .secret-toggle {
     border: 1px solid var(--primary-color);
     background: none;
     color: var(--primary-color);
     opacity: 0.45;
     cursor: pointer;
-    padding: 6px 14px;
+    padding: 0 12px;
     border-radius: 8px;
     font-size: 18px;
     font-weight: bold;
@@ -313,10 +308,11 @@ body {
 }
 .secret-toggle:hover { opacity: 0.9; }
 .secret-panel {
-    display: inline-flex;
+    display: flex;
     gap: 14px;
     align-items: center;
-    margin-left: 10px;
+    justify-content: flex-end;
+    flex-wrap: wrap;
 }
 .secret-panel[hidden] { display: none; }
 .secret-panel button {
