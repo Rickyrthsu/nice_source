@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>我的私人收藏館</title>
-    <link rel="stylesheet" href="style.css">
-    <script src="app.js" defer></script>
+    <link rel="stylesheet" href="style.css?v=3">
+    <script src="app.js?v=3" defer></script>
 </head>
 <body>
     <div class="container">
@@ -30,6 +30,13 @@
                         <option value="code">番號 A-Z</option>
                     </select>
                     <button type="button" id="random-btn" class="tool-btn">隨機抽一個</button>
+                    <button type="button" id="secret-toggle" class="secret-toggle" aria-label="匯出匯入收藏" title="匯出 / 匯入收藏">...</button>
+                </div>
+                <div id="secret-panel" class="secret-panel" hidden>
+                    <button type="button" id="export-btn">匯出收藏</button>
+                    <button type="button" id="import-btn">匯入收藏</button>
+                    <input type="file" id="import-file" accept=".json,application/json" hidden>
+                    <span id="secret-msg"></span>
                 </div>
             </div>
         </header>
@@ -37,15 +44,6 @@
         <main class="results-grid" id="results-container">
             </main>
 
-        <footer class="secret-footer">
-            <button type="button" id="secret-toggle" class="secret-toggle" aria-label="更多">...</button>
-            <div id="secret-panel" class="secret-panel" hidden>
-                <button type="button" id="export-btn">匯出收藏</button>
-                <button type="button" id="import-btn">匯入收藏</button>
-                <input type="file" id="import-file" accept=".json,application/json" hidden>
-                <span id="secret-msg"></span>
-            </div>
-        </footer>
     </div>
 
     <div id="modal" class="modal-overlay">
