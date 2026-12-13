@@ -11,39 +11,26 @@ on:
 jobs:
   reset-everything:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
-    
+
     steps:
       - name: Check Confirmation
         if: github.event.inputs.confirmation != 'right'
         run: |
           echo "錯誤：未輸入 'right'。取消清空操作。"
-          exit 1 
-          
-      - name: Checkout repository
-        uses: actions/checkout@v4  # 更新為 v4
-        with:
-          ref: main
+          exit 1
 
-      - name: Clear Data and Images
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Clear data.json and images
         run: |
-          echo "--- 確認 'right'，開始清空 ---"
+          cat > /tmp/reset.sh <<'SH'
           echo "[]" > data.json
-          echo "data.json 已清空。"
-          if [ -d "images" ]; then
-            echo "找到 images/ 資料夾，正在清空..."
-            find images -mindepth 1 -delete
-            touch images/.gitkeep
-          else
-            echo "找不到 images/ 資料夾，建立一個新的..."
-            mkdir images
-            touch images/.gitkeep
-          fi
-          echo "--- 清空完畢 ---"
-          
-      - name: Commit Reset
-        uses: stefanzweifel/git-auto-commit-action@v5  # 更新為 v5
-        with:
-          commit_message: "chore(data): ⚠️ RESET - 清空 data.json 與 images 資料夾"
-          file_pattern: "data.json images"
+          mkdir -p images
+          find images -mindepth 1 -delete
+          touch images/.gitkeep
+          SH
+          bash scripts/commit_with_retry.sh "chore(data): RESET - 清空 data.json 與 images 資料夾" bash /tmp/reset.sh

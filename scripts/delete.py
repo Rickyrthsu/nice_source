@@ -97,6 +97,11 @@ def main():
         sys.exit(0) # 正常結束，因為這不算「錯誤」
 
     # 4. 刪除實體的圖片檔案 (如果有的話)
+    # 別的收藏也在用同一張圖的話就不要刪
+    if image_to_delete and any(item.get('imageUrl') == image_to_delete for item in new_data):
+        print(f"圖片 {image_to_delete} 還有其他收藏在用，保留不刪")
+        image_to_delete = None
+
     if image_to_delete:
         try:
             image_path_obj = Path(image_to_delete)
