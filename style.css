@@ -299,27 +299,33 @@ body {
     font-size: 12px;
 }
 .secret-toggle {
-    border: none;
+    border: 1px solid var(--primary-color);
     background: none;
-    color: var(--text-color);
-    opacity: 0.15;
+    color: var(--primary-color);
+    opacity: 0.45;
     cursor: pointer;
-    padding: 4px 8px;
-    font-size: 12px;
+    padding: 6px 14px;
+    border-radius: 8px;
+    font-size: 18px;
+    font-weight: bold;
+    line-height: 1;
+    letter-spacing: 2px;
 }
-.secret-toggle:hover { opacity: 0.5; }
+.secret-toggle:hover { opacity: 0.9; }
 .secret-panel {
     display: inline-flex;
-    gap: 12px;
+    gap: 14px;
     align-items: center;
+    margin-left: 10px;
 }
 .secret-panel[hidden] { display: none; }
 .secret-panel button {
     border: none;
     background: none;
-    color: #999;
+    color: var(--primary-color);
     cursor: pointer;
-    font-size: 12px;
+    font-size: 14px;
+    padding: 6px 2px;
     text-decoration: underline;
 }
-#secret-msg { color: #999; }
+#secret-msg { color: #777; font-size: 13px; }
