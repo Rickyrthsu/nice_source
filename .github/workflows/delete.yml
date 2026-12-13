@@ -39,4 +39,5 @@ jobs:
           python-version: '3.12'
 
       - name: Delete and save (retry if another run is saving)
-        run: bash scripts/commit_with_retry.sh "chore(data): 自動刪除收藏 ($DELETE_VALUE)" python scripts/delete.py
+        run: |
+          bash scripts/commit_with_retry.sh "chore(data): 自動刪除收藏 ($DELETE_VALUE)" python scripts/delete.py

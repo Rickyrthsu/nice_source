@@ -56,4 +56,5 @@ jobs:
           esac
 
       - name: Save to data.json (retry if another run is saving)
-        run: bash scripts/commit_with_retry.sh "chore(data): 自動更新收藏" python scripts/apply_entry.py
+        run: |
+          bash scripts/commit_with_retry.sh "chore(data): 自動更新收藏" python scripts/apply_entry.py
